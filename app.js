@@ -45,7 +45,6 @@ function drawWheel(angle = rotation) {
     ctx.strokeStyle = '#fff2d2';
     ctx.lineWidth = 5;
     ctx.stroke();
-
     ctx.save();
     ctx.rotate(start + slice / 2);
     ctx.textAlign = 'right';
@@ -67,19 +66,12 @@ function drawWheel(angle = rotation) {
   ctx.restore();
 }
 
-function selectedIndex(angle) {
-  // Верхняя метка указывает на сектор, находящийся под углом -90 градусов.
-  const normalized = ((-angle % TAU) + TAU) % TAU;
-  return Math.floor(normalized / slice) % flavors.length;
-}
-
 function spin() {
   if (spinning) return;
   spinning = true;
   spinButton.disabled = true;
   resultPanel.classList.add('hidden');
   statusEl.textContent = 'Колесо выбирает твой вкус…';
-
   const chosen = Math.floor(Math.random() * flavors.length);
   const current = ((rotation % TAU) + TAU) % TAU;
   const targetAngle = -((chosen + 0.5) * slice);
@@ -88,7 +80,6 @@ function spin() {
   const startRotation = rotation;
   const duration = 4800 + Math.random() * 700;
   const startTime = performance.now();
-
   function frame(now) {
     const t = Math.min(1, (now - startTime) / duration);
     const eased = 1 - Math.pow(1 - t, 5);
@@ -117,19 +108,121 @@ function showResult(index) {
   resultPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+function wrapText(context, text, x, y, maxWidth, lineHeight) {
+  const words = text.split(/\s+/);
+  let line = '';
+  const lines = [];
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (context.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  lines.forEach((item, index) => context.fillText(item, x, y + index * lineHeight));
+  return lines.length;
+}
+
+async function createResultImage(flavor) {
+  const card = document.createElement('canvas');
+  card.width = 1080;
+  card.height = 1350;
+  const c = card.getContext('2d');
+
+  const bg = c.createLinearGradient(0, 0, 1080, 1350);
+  bg.addColorStop(0, '#173d30');
+  bg.addColorStop(1, '#102a22');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, card.width, card.height);
+
+  // Rounded card frame
+  c.strokeStyle = 'rgba(221, 211, 163, 0.22)';
+  c.lineWidth = 3;
+  c.beginPath();
+  c.roundRect(52, 48, 976, 1254, 82);
+  c.stroke();
+
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#e7c96b';
+  c.font = '800 42px system-ui, sans-serif';
+  c.letterSpacing = '10px';
+  c.fillText('СЕГОДНЯ ТЫ —', 540, 155);
+
+  c.font = '190px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  c.fillText(flavor.emoji, 540, 410);
+
+  c.fillStyle = '#fff1d0';
+  c.letterSpacing = '0px';
+  const titleFont = flavor.title.length > 19 ? 66 : 82;
+  c.font = `800 ${titleFont}px system-ui, sans-serif`;
+  wrapText(c, flavor.title, 540, 635, 880, titleFont * 1.15);
+
+  c.fillStyle = '#d2e0d5';
+  c.font = '42px system-ui, sans-serif';
+  const textLines = wrapText(c, flavor.text, 540, 850, 850, 66);
+
+  c.fillStyle = 'rgba(231, 201, 107, .85)';
+  c.font = '700 28px system-ui, sans-serif';
+  c.fillText('КАКОЙ ТЫ СЕГОДНЯ СИДР?', 540, 1190);
+
+  c.fillStyle = 'rgba(210, 224, 213, .58)';
+  c.font = '24px system-ui, sans-serif';
+  c.fillText('CiderMood  •  t.me/CiderMoodBot', 540, 1245);
+
+  return new Promise((resolve, reject) => {
+    card.toBlob(blob => blob ? resolve(blob) : reject(new Error('Не удалось создать PNG')), 'image/png');
+  });
+}
+
 async function shareResult() {
   if (!lastResult) return;
-  const text = `Сегодня я — ${lastResult.title} ${lastResult.emoji}!\n${lastResult.text}\nА какой ты сегодня сидр?`;
-  const tg = window.Telegram?.WebApp;
-  if (tg?.switchInlineQuery) {
-    tg.switchInlineQuery(text, ['users', 'groups', 'channels']);
-    return;
+
+  const shareButton = document.getElementById('shareButton');
+  shareButton.disabled = true;
+  statusEl.textContent = 'Готовим твою карточку…';
+
+  try {
+    const blob = await createResultImage(lastResult);
+    const file = new File([blob], 'cidermood-result.png', { type: 'image/png' });
+    const shareText = `Сегодня я — ${lastResult.title} ${lastResult.emoji}!\n${lastResult.text}\nА какой ты сегодня сидр?`;
+
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'Мой результат CiderMood',
+          text: shareText
+        });
+        statusEl.textContent = 'Карточка готова к отправке 🍏';
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          statusEl.textContent = 'Отправка отменена. Карточку можно сохранить.';
+          return;
+        }
+        // Continue to download fallback.
+      }
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = 'cidermood-result.png';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    statusEl.textContent = 'Карточка сохранена. Прикрепи PNG к сообщению в Telegram.';
+  } catch (error) {
+    console.error('CiderMood share error:', error);
+    statusEl.textContent = 'Не удалось создать карточку. Попробуй ещё раз.';
+  } finally {
+    shareButton.disabled = false;
   }
-  if (navigator.share) {
-    try { await navigator.share({ title: 'Какой ты сегодня сидр?', text }); return; } catch (_) {}
-  }
-  const url = `https://t.me/share/url?url=${encodeURIComponent(location.href)}&text=${encodeURIComponent(text)}`;
-  window.open(url, '_blank', 'noopener');
 }
 
 spinButton.addEventListener('click', spin);
