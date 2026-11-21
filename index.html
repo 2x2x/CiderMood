@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#10251f" />
+  <title>Какой ты сегодня сидр?</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="eyebrow">ТВОЁ НАСТРОЕНИЕ СЕГОДНЯ</div>
+      <h1>Какой ты<br><span>сегодня сидр?</span></h1>
+      <p>Крути колесо и узнай свой вкус дня 🍏</p>
+    </header>
+
+    <section class="wheel-card" aria-label="Колесо вкусов">
+      <div class="wheel-wrap">
+        <div class="pointer" aria-hidden="true"></div>
+        <canvas id="wheel" width="720" height="720" aria-label="Колесо из пятнадцати вкусов"></canvas>
+        <div class="hub"><span>🍏</span><small>ТВОЙ<br>СИДР</small></div>
+      </div>
+      <div class="wheel-hint" id="wheelHint">15 вкусов · один сегодняшний ты</div>
+      <button id="spinButton" class="spin-button" type="button">КРУТИТЬ КОЛЕСО</button>
+      <div id="status" class="status" aria-live="polite">Готов узнать свой вкус?</div>
+    </section>
+
+    <section id="result" class="result hidden" aria-live="polite">
+      <div class="result-kicker">СЕГОДНЯ ТЫ —</div>
+      <div id="resultEmoji" class="result-emoji">🍒</div>
+      <h2 id="resultName">Вишня</h2>
+      <p id="resultText"></p>
+      <div class="result-actions">
+        <button id="shareButton" class="share-button" type="button">ПОДЕЛИТЬСЯ РЕЗУЛЬТАТОМ</button>
+        <button id="againButton" class="again-button" type="button">КРУТИТЬ ЕЩЁ РАЗ</button>
+      </div>
+    </section>
+
+    <footer>Сделано для хорошего настроения 🍎</footer>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
