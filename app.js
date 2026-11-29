@@ -29,9 +29,6 @@ const WORKER_URL = 'https://cidermood-share.serejasokolov.workers.dev';
 let rotation = 0;
 let spinning = false;
 let lastResult = null;
-let preparedMessageId = null;
-let preparingPromise = null;
-let prepareError = null;
 
 function drawWheel(angle = rotation) {
   const cx = 360, cy = 360, radius = 338;
@@ -72,42 +69,6 @@ function drawWheel(angle = rotation) {
   ctx.restore();
 }
 
-function setShareState() {
-  if (!lastResult) return;
-  const tg = window.Telegram?.WebApp;
-  if (!tg?.initData || typeof tg.shareMessage !== 'function') {
-    shareButton.disabled = false;
-    shareButton.textContent = 'ПОДЕЛИТЬСЯ РЕЗУЛЬТАТОМ';
-    return;
-  }
-  if (preparedMessageId) {
-    shareButton.disabled = false;
-    shareButton.textContent = 'ПОДЕЛИТЬСЯ РЕЗУЛЬТАТОМ';
-  } else if (preparingPromise) {
-    shareButton.disabled = true;
-    shareButton.textContent = 'ГОТОВИМ КАРТОЧКУ…';
-  } else {
-    shareButton.disabled = false;
-    shareButton.textContent = 'ПОВТОРИТЬ ПОДГОТОВКУ';
-  }
-}
-
-async function prepareShareMessage(flavor) {
-  const tg = window.Telegram?.WebApp;
-  if (!tg?.initData || typeof tg.shareMessage !== 'function') return null;
-
-  const response = await fetch(`${WORKER_URL}/api/prepare`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ flavor: flavor.key, initData: tg.initData })
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.ok || !data.id) {
-    throw new Error(data.error || `Ошибка подготовки (${response.status})`);
-  }
-  return data.id;
-}
 
 function spin() {
   if (spinning) return;
@@ -119,31 +80,6 @@ function spin() {
 
   const chosen = Math.floor(Math.random() * flavors.length);
   const selectedFlavor = flavors[chosen];
-
-  // Подготовка сообщения начинается во время вращения колеса.
-  // Поэтому после появления результата пользователю останется одно нажатие.
-  preparedMessageId = null;
-  prepareError = null;
-  preparingPromise = prepareShareMessage(selectedFlavor)
-    .then((id) => {
-      preparedMessageId = id;
-      return id;
-    })
-    .catch((error) => {
-      prepareError = error;
-      return null;
-    })
-    .finally(() => {
-      preparingPromise = null;
-      if (lastResult === selectedFlavor) {
-        setShareState();
-        if (preparedMessageId) {
-          statusEl.textContent = 'Карточка готова — нажми «Поделиться результатом».';
-        } else if (prepareError) {
-          statusEl.textContent = `Не удалось подготовить карточку: ${prepareError.message}`;
-        }
-      }
-    });
 
   const current = ((rotation % TAU) + TAU) % TAU;
   const targetAngle = -((chosen + 0.5) * slice);
@@ -179,7 +115,6 @@ function showResult(index) {
   document.getElementById('resultText').textContent = lastResult.text;
   resultPanel.classList.remove('hidden');
   statusEl.textContent = 'Есть совпадение! Вот твой вкус на сегодня.';
-  setShareState();
   resultPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
@@ -187,39 +122,15 @@ function shareResult() {
   if (!lastResult) return;
 
   const tg = window.Telegram?.WebApp;
-  if (tg?.initData && typeof tg.shareMessage === 'function') {
-    if (!preparedMessageId) {
-      statusEl.textContent = prepareError
-        ? `Не удалось подготовить карточку: ${prepareError.message}. Нажми ещё раз для повтора.`
-        : 'Карточка ещё готовится. Подожди немного.';
-      if (prepareError) {
-        const flavor = lastResult;
-        preparingPromise = prepareShareMessage(flavor)
-          .then((id) => { preparedMessageId = id; return id; })
-          .catch((error) => { prepareError = error; return null; })
-          .finally(() => {
-            preparingPromise = null;
-            setShareState();
-            statusEl.textContent = preparedMessageId
-              ? 'Карточка готова — нажми «Поделиться результатом».'
-              : `Не удалось подготовить карточку: ${prepareError?.message || 'неизвестная ошибка'}`;
-          });
-        setShareState();
-      }
-      return;
-    }
-
-    // Вызов происходит непосредственно внутри пользовательского клика.
-    tg.shareMessage(preparedMessageId, (sent) => {
-      if (sent) statusEl.textContent = 'Карточка отправлена 🍏';
-      else statusEl.textContent = 'Отправка отменена или не удалась.';
-    });
+  if (typeof tg?.switchInlineQuery === 'function') {
+    // Telegram откроет выбор чата, затем вставит @CiderMoodBot и ключ вкуса.
+    // После выбора inline-результата пользователь останется в выбранном чате.
+    tg.switchInlineQuery(lastResult.key, ['users', 'groups']);
+    statusEl.textContent = 'Выбери карточку в Telegram и отправь её в чат 🍏';
     return;
   }
 
-  const text = `Сегодня я — ${lastResult.title} ${lastResult.emoji}!\n${lastResult.text}\nА какой ты сегодня сидр?`;
-  const url = `https://t.me/share/url?url=${encodeURIComponent(location.href)}&text=${encodeURIComponent(text)}`;
-  window.open(url, '_blank', 'noopener');
+  statusEl.textContent = 'Поделиться карточкой можно только внутри Telegram.';
 }
 
 spinButton.addEventListener('click', spin);
